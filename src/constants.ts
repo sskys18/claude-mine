@@ -31,6 +31,17 @@ export const HEALTH_TTL_MS = 120_000;
 /** Codex CLI session rollout root (default CODEX_HOME); holds rate_limits events. */
 export const CODEX_SESSIONS_DIR = join(homedir(), '.codex', 'sessions');
 
+/** Codex CLI credential store; `.tokens.access_token` is the ChatGPT OAuth bearer. */
+export const CODEX_AUTH_PATH = join(homedir(), '.codex', 'auth.json');
+
+/**
+ * Live codex usage endpoint on the ChatGPT backend. Returns the authoritative
+ * 5h / weekly rate-limit windows for the authed account — fresh every call,
+ * unlike the rollout scrape which goes null whenever the newest session never
+ * logged a rate_limits snapshot. Auth: Bearer access_token from auth.json.
+ */
+export const CODEX_USAGE_ENDPOINT = 'https://chatgpt.com/backend-api/wham/usage';
+
 /** Per-request timeout for the status probe. */
 export const HEALTH_FETCH_TIMEOUT_MS = 4000;
 

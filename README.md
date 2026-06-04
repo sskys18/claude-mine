@@ -25,7 +25,7 @@ Opus 4.8 │ 101K/1.0M 10% │ fast │ 1h16m
 
 **Line 4 — Codex**
 - `●` service-health dot (OpenAI Statuspage indicator)
-- `5h` / `7d` Codex usage `used% (time-to-reset)` from the latest `~/.codex` session rollout's `rate_limits` snapshot. Dimmed + marked `stale` when the source snapshot is older than 6h (it only updates when codex runs).
+- `5h` / `7d` Codex usage `used% (time-to-reset)` from the ChatGPT backend usage endpoint (`wham/usage`), authed with the OAuth token in `~/.codex/auth.json` — fresh every probe. Falls back to the latest `~/.codex` session rollout's `rate_limits` snapshot when the call fails (offline / expired token), which is dimmed + marked `stale` past 6h.
 
 Health dot color: green = operational, gold = minor, red = major/critical, gray = unknown/not-yet-probed.
 
@@ -35,7 +35,7 @@ Health dot color: green = operational, gold = minor, red = major/critical, gray 
 - **Service health** (Claude + Codex) and **Codex usage** are gathered by a detached probe (`dist/health-probe.js`) that the status line spawns out-of-band when its cache is stale (120s TTL, shared across all sessions via `$TMPDIR/claude-statusline-health.json`, with a spawn-lock so concurrent sessions fire only one probe). The render only *reads* the cache — it never blocks on the network.
   - Claude: `https://anthropic.statuspage.io/api/v2/status.json`
   - Codex: `https://status.openai.com/api/v2/status.json` (Codex CLI runs on the OpenAI API)
-  - Codex usage: newest `~/.codex/sessions/**/rollout-*.jsonl` → last `rate_limits` event
+  - Codex usage: `GET https://chatgpt.com/backend-api/wham/usage` (Bearer from `~/.codex/auth.json`); fallback to newest `~/.codex/sessions/**/rollout-*.jsonl` → last `rate_limits` event
 
 ## Setup
 
