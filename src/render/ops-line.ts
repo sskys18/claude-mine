@@ -6,6 +6,7 @@ import {
   getColorForPercent,
 } from '../utils/colors.js';
 import { formatPercent, formatTimeLeft } from '../utils/formatters.js';
+import { proxyAccountsSegment } from './proxy-line.js';
 
 const SEP = ` ${gray('│')} `;
 
@@ -52,6 +53,10 @@ export function renderClaudeLine(ctx: RenderContext): string {
   if (rl?.seven_day?.used_percentage != null) {
     parts.push(`${gray('7d')} ${limit(rl.seven_day.used_percentage, rl.seven_day.resets_at, now, false)}`);
   }
+
+  // Fold the multi-account proxy pool into this existing line (no extra line).
+  const proxySeg = proxyAccountsSegment();
+  if (proxySeg) parts.push(proxySeg);
 
   return parts.join(SEP);
 }
