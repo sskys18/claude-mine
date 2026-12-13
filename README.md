@@ -1,89 +1,95 @@
 # claude-mine
 
-Neon multi-line status line for Claude Code — session, model health, and account + Codex usage.
+`claude-mine` provides two separate Claude Code helpers: a compact terminal status line and an optional Telegram session notifier with a Remote Control shortcut.
 
-```
-Opus 4.8 │ 101K/1.0M 10% │ fast │ 1h16m
-.claude git:(main) +37,-30 · sskys18/claude-config
-● claude │ 5h 29% (2h13m) │ 7d 6% (5d18h)
-● codex  │ 5h 15% (46m) │ 7d 17% (3d)
-```
+## Status line
 
-## Layout
+The four-line status line displays:
 
-**Line 1 — session**
-- model name, context tokens `used/total` + `%` (autocompact-aware: adds the ~45K buffer CC reserves before it compacts)
-- `fast` badge when fast mode is on; output-style name when non-default
-- **live session timer** (`1h16m`) — real wall-clock since the transcript was created, ticked by `refreshInterval` (see Setup). Minute granularity.
+1. Model, context use, fast mode or output style, and elapsed session time.
+2. Project directory, Git branch, working-tree change counts, and repository name when available.
+3. Claude service health and the account's five-hour and seven-day usage windows.
+4. Codex service health and five-hour and weekly usage windows.
 
-**Line 2 — project**
-- basename(cwd), `git:(branch)`, `+ins,-del` working-tree diff, `owner/repo`
+### Install
 
-**Line 3 — Claude**
-- `●` service-health dot (Anthropic Statuspage indicator)
-- `5h` / `7d` account rate limits: `used% (time-to-reset)` from CC's `rate_limits` payload
+Requirements:
 
-**Line 4 — Codex**
-- `●` service-health dot (OpenAI Statuspage indicator)
-- `5h` / `7d` Codex usage `used% (time-to-reset)` from the ChatGPT backend usage endpoint (`wham/usage`), authed with the OAuth token in `~/.codex/auth.json` — fresh every probe. Falls back to the latest `~/.codex` session rollout's `rate_limits` snapshot when the call fails (offline / expired token), which is dimmed + marked `stale` past 6h.
+- Claude Code 2.1.132 or later for the status-line fields this project reads.
+- Bun to build, then Node.js 22 or Bun to run the built status-line command.
 
-Health dot color: green = operational, gold = minor, red = major/critical, gray = unknown/not-yet-probed.
+From a checkout of this repository:
 
-## How it works
-
-- **Session/context/limits** come from the JSON Claude Code feeds the status line on stdin (`context_window`, `cost`, `rate_limits`, `effort`, `fast_mode`, `workspace.repo`, `transcript_path`). No API calls, no credentials.
-- **Service health** (Claude + Codex) and **Codex usage** are gathered by a detached probe (`dist/health-probe.js`) that the status line spawns out-of-band when its cache is stale (120s TTL, shared across all sessions via `$TMPDIR/claude-statusline-health.json`, with a spawn-lock so concurrent sessions fire only one probe). The render only *reads* the cache — it never blocks on the network.
-  - Claude: `https://anthropic.statuspage.io/api/v2/status.json`
-  - Codex: `https://status.openai.com/api/v2/status.json` (Codex CLI runs on the OpenAI API)
-  - Codex usage: `GET https://chatgpt.com/backend-api/wham/usage` (Bearer from `~/.codex/auth.json`); fallback to newest `~/.codex/sessions/**/rollout-*.jsonl` → last `rate_limits` event
-
-## Setup
-
-### 1. Clone & build
-
-```bash
-git clone https://github.com/sskys18/claude-mine.git ~/claude-mine
-cd ~/claude-mine
-bun install && bun run build   # builds dist/index.js + dist/health-probe.js
+```sh
+bun install
+bun run build
 ```
 
-> No bun? `npm install && npx tsc` works, but the build script uses `bun build`; adjust to emit both `dist/index.js` and `dist/health-probe.js`.
-
-### 2. Enable the status line
-
-Add to `~/.claude/settings.json`:
+Merge a `statusLine` entry into `~/.claude/settings.json`, preserving any other settings:
 
 ```json
 {
   "statusLine": {
     "type": "command",
-    "command": "node ~/claude-mine/dist/index.js",
+    "command": "node /absolute/path/to/claude-mine/dist/index.js",
     "refreshInterval": 60
   }
 }
 ```
 
-`refreshInterval` (seconds) re-runs the status line on a timer so the session clock and health dots stay current while idle. Use `60` for the minute timer; drop to `1` for a per-second clock. Without it, the line only updates on activity (new message / tool / keystroke). Settings reload on your next interaction — no restart needed.
+Use `bun` instead of `node` in `command` if that is the runtime installed on the machine. The refresh interval is in seconds. A value of 60 updates the session timer once per minute while idle; without a timer, Claude Code refreshes the line on activity.
 
-### 3. Verify
+Open or interact with a Claude Code session to see the status line. Health and Codex usage values may be unknown on the first render while the background probe runs.
 
-Open or interact with a Claude Code session; the four lines appear below the input. The health dots are gray on the first frame, then populate once the probe writes its cache (~1s).
+### What the status line reads
 
-## Requirements
+- Claude Code sends session, model, context, cost, and account rate-limit fields to the status-line process on stdin.
+- Git metadata is read from the session working directory.
+- The session timer uses the transcript file's creation time. It does not read transcript contents.
+- A detached probe checks the public Anthropic and OpenAI status endpoints. For Codex usage it reads the existing Codex auth token and requests the ChatGPT usage endpoint. If that request is unavailable, it can display the latest rate-limit snapshot found in a local Codex session rollout file.
 
-- Claude Code v2.1.132+ (provides `context_window` + `rate_limits` on stdin)
-- Node.js 22+ (probe uses global `fetch`, `node:fs` recursive readdir) or Bun
-- Optional: `codex` CLI on PATH for the Codex usage line
+The line is a read-only display, not a quota control or a guarantee that a provider request will succeed. Network failures, missing Codex state, or cached fallback data can leave indicators unknown or stale. The renderer does not make model-generation calls.
+
+## Optional Telegram session notifier
+
+This separate Bun program sends Claude Code hook notifications to one configured Telegram chat. It can show a brief session alert, expand it with a recent assistant-message excerpt and file names, or invoke the Remote Control flow.
+
+Create `~/.claude/telegram.env` with the bot token from BotFather and the target chat ID:
+
+```text
+TELEGRAM_BOT_TOKEN=replace-with-your-bot-token
+TELEGRAM_CHAT_ID=replace-with-your-private-chat-id
+```
+
+Protect this file because it contains a Telegram bot token, then start the bot:
+
+```sh
+chmod 600 ~/.claude/telegram.env
+bun run bot
+```
+
+Configure Claude Code hooks separately to POST a JSON payload to `http://127.0.0.1:17845/hook`. The payload must include `hook_event_name`, `session_id`, `cwd`, and `transcript_path`. The bot program does not install Claude Code hook settings for you.
+
+The Remote Control action uses macOS AppleScript to activate Warp and enter Claude Code's `/rc` command. It depends on a local session and the required macOS applications and Claude Code feature being available.
+
+### Telegram boundaries
+
+- The hook server binds to loopback and does not authenticate requests. Keep it local; do not expose its port beyond the machine.
+- The bot sends session details to Telegram. The expand action reads a transcript excerpt and file names, and Remote Control may send a session URL. Use a private chat and treat those details and URLs as sensitive.
+- Callback handlers do not check the identity of the Telegram user who presses a button. Do not put the bot in a group or other chat where untrusted people can interact with its messages.
+- This notifier is not a general-purpose Telegram assistant. It exposes the local Claude Code Remote Control flow, which can act with the permissions of the active local session. Treat Remote Control URLs as sensitive.
 
 ## Colors
 
-| Color | Usage |
-|-------|-------|
-| Neon green | 0–50% used / operational |
-| Electric gold | 51–80% / minor |
-| Hot red | 81–100% / major-critical |
-| Gray | labels, separators, stale/unknown |
+| Color | Meaning |
+| --- | --- |
+| Green | 0 to 50 percent used, or service operational |
+| Gold | 51 to 80 percent used, or minor incident |
+| Red | 81 to 100 percent used, or major or critical incident |
+| Gray | Labels, unknown status, or stale data |
 
-## License
+## Requirements and implementation
 
-MIT
+The status-line build emits `dist/index.js` and `dist/health-probe.js`. The status-line command runs with Node.js 22 or Bun; the optional Telegram helper requires Bun, and its Remote Control action requires macOS.
+
+See `src/telegram/` for the notifier and hook payload handling. This project is MIT licensed.
